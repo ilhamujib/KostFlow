@@ -1,5 +1,7 @@
 import cors from 'cors';
 import express, { Request, Response } from 'express';
+import swaggerUi from 'swagger-ui-express';
+import { swaggerDocument } from './config/swagger';
 import { errorHandler } from './middlewares/errorHandler';
 import authRoutes from './routes/auth.routes';
 import invoiceRoutes from './routes/invoice.routes';
@@ -12,6 +14,7 @@ export const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.status(200).json({
