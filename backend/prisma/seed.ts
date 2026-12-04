@@ -2,10 +2,30 @@ import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/config/prisma';
 
-function formatPeriodMonth(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
+const LATE_FEE_PER_DAY = 10000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function formatPeriodMonthUTC(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
+}
+
+function buildInvoiceDueDate(referenceDate: Date, dueDateDay: number): Date {
+  const year = referenceDate.getUTCFullYear();
+  const month = referenceDate.getUTCMonth();
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(Math.max(dueDateDay, 1), daysInMonth);
+  return new Date(Date.UTC(year, month, clampedDay));
+}
+
+function calculateOverdueLateFee(dueDate: Date, referenceDate: Date): number {
+  return (
+    Math.max(
+      1,
+      Math.floor((referenceDate.getTime() - dueDate.getTime()) / MS_PER_DAY),
+    ) * LATE_FEE_PER_DAY
+  );
 }
 
 async function main() {
@@ -82,10 +102,14 @@ async function main() {
 
   // 3. Idempotently ensure 4 active Leases for the 4 OCCUPIED rooms
   const now = new Date();
-  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const twoMonthsAgoDate = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-  const currMonthPeriod = formatPeriodMonth(now);
-  const prevMonthPeriod = formatPeriodMonth(prevMonthDate);
+  const prevMonthDate = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
+  );
+  const twoMonthsAgoDate = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1),
+  );
+  const currMonthPeriod = formatPeriodMonthUTC(now);
+  const prevMonthPeriod = formatPeriodMonthUTC(prevMonthDate);
 
   const leaseAssignments = [
     { roomNumber: 'A-101', userId: budi.id, startDate: twoMonthsAgoDate, dueDateDay: 5 },
@@ -94,7 +118,10 @@ async function main() {
     { roomNumber: 'B-201', userId: budi.id, startDate: prevMonthDate, dueDateDay: 15 },
   ];
 
-  const activeLeasesByRoom: Record<string, { id: number; roomId: number }> = {};
+  const activeLeasesByRoom: Record<
+    string,
+    { id: number; roomId: number; dueDateDay: number }
+  > = {};
   for (const assignment of leaseAssignments) {
     const room = roomsByNumber[assignment.roomNumber];
     const existing = await prisma.lease.findFirst({
@@ -125,11 +152,30 @@ async function main() {
   }
 
   // 4. Upsert 5 Invoices (combination of PAID, UNPAID, and OVERDUE)
-  const pastDue1 = new Date(now.getTime() - 20 * 24 * 60 * 60 * 1000);
-  const pastDue2 = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
-  const pastPaid1 = new Date(now.getTime() - 32 * 24 * 60 * 60 * 1000);
-  const pastPaid2 = new Date(now.getTime() - 28 * 24 * 60 * 60 * 1000);
-  const futureDue1 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const a101PrevDueDate = buildInvoiceDueDate(
+    prevMonthDate,
+    activeLeasesByRoom['A-101'].dueDateDay,
+  );
+  const a101CurrDueDate = buildInvoiceDueDate(
+    now,
+    activeLeasesByRoom['A-101'].dueDateDay,
+  );
+  const a102PrevDueDate = buildInvoiceDueDate(
+    prevMonthDate,
+    activeLeasesByRoom['A-102'].dueDateDay,
+  );
+  const a103PrevDueDate = buildInvoiceDueDate(
+    prevMonthDate,
+    activeLeasesByRoom['A-103'].dueDateDay,
+  );
+  const b201PrevDueDate = buildInvoiceDueDate(
+    prevMonthDate,
+    activeLeasesByRoom['B-201'].dueDateDay,
+  );
+
+  const a101PrevPaidAt = new Date(a101PrevDueDate.getTime() - MS_PER_DAY);
+  const a102PrevPaidAt = new Date(a102PrevDueDate.getTime() - 2 * MS_PER_DAY);
+  const a101CurrIsOverdue = a101CurrDueDate.getTime() < now.getTime();
 
   const invoiceDefinitions = [
     {
@@ -138,17 +184,19 @@ async function main() {
       amount: roomsByNumber['A-101'].monthlyPrice,
       lateFee: 0,
       status: 'PAID',
-      dueDate: new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth(), 5),
-      paidAt: pastPaid1,
+      dueDate: a101PrevDueDate,
+      paidAt: a101PrevPaidAt,
       paymentIdempotencyKey: `seed-paid-A-101-${prevMonthPeriod}`,
     },
     {
       leaseId: activeLeasesByRoom['A-101'].id,
       periodMonth: currMonthPeriod,
       amount: roomsByNumber['A-101'].monthlyPrice,
-      lateFee: 0,
-      status: 'UNPAID',
-      dueDate: futureDue1,
+      lateFee: a101CurrIsOverdue
+        ? calculateOverdueLateFee(a101CurrDueDate, now)
+        : 0,
+      status: a101CurrIsOverdue ? 'OVERDUE' : 'UNPAID',
+      dueDate: a101CurrDueDate,
       paidAt: null,
       paymentIdempotencyKey: null,
     },
@@ -158,17 +206,17 @@ async function main() {
       amount: roomsByNumber['A-102'].monthlyPrice,
       lateFee: 0,
       status: 'PAID',
-      dueDate: new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth(), 10),
-      paidAt: pastPaid2,
+      dueDate: a102PrevDueDate,
+      paidAt: a102PrevPaidAt,
       paymentIdempotencyKey: `seed-paid-A-102-${prevMonthPeriod}`,
     },
     {
       leaseId: activeLeasesByRoom['A-103'].id,
       periodMonth: prevMonthPeriod,
       amount: roomsByNumber['A-103'].monthlyPrice,
-      lateFee: 100000,
+      lateFee: calculateOverdueLateFee(a103PrevDueDate, now),
       status: 'OVERDUE',
-      dueDate: pastDue1,
+      dueDate: a103PrevDueDate,
       paidAt: null,
       paymentIdempotencyKey: null,
     },
@@ -176,9 +224,9 @@ async function main() {
       leaseId: activeLeasesByRoom['B-201'].id,
       periodMonth: prevMonthPeriod,
       amount: roomsByNumber['B-201'].monthlyPrice,
-      lateFee: 125000,
+      lateFee: calculateOverdueLateFee(b201PrevDueDate, now),
       status: 'OVERDUE',
-      dueDate: pastDue2,
+      dueDate: b201PrevDueDate,
       paidAt: null,
       paymentIdempotencyKey: null,
     },

@@ -79,6 +79,10 @@ const DEFAULT_INVOICE_SUMMARY: InvoiceSummary = {
   overdueCount: 0,
 };
 
+const SIMULATION_STEP_OPTIONS = [3, 7, 30] as const;
+type SimulationStepDays = (typeof SIMULATION_STEP_OPTIONS)[number];
+const MAX_SIMULATION_DAYS_OFFSET = 3650;
+
 export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>('rooms');
   const [invoiceFilter, setInvoiceFilter] = useState<InvoiceFilter>('ALL');
@@ -95,6 +99,11 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [simulatingCron, setSimulatingCron] = useState(false);
+  const [simulatedDaysOffset, setSimulatedDaysOffset] = useState(0);
+  const [stepDays, setStepDays] = useState<SimulationStepDays>(3);
+  const [lastSimulatedDate, setLastSimulatedDate] = useState<string | null>(
+    null,
+  );
   const [payingInvoiceId, setPayingInvoiceId] = useState<number | null>(null);
   const [terminatingLeaseId, setTerminatingLeaseId] = useState<number | null>(
     null,
@@ -141,15 +150,31 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
     void loadDashboardData(true);
   }, [loadDashboardData]);
 
+  const nextSimulationOffset = Math.min(
+    MAX_SIMULATION_DAYS_OFFSET,
+    simulatedDaysOffset + stepDays,
+  );
+
   const handleSimulateCron = async () => {
+    const nextOffset = Math.min(
+      MAX_SIMULATION_DAYS_OFFSET,
+      simulatedDaysOffset + stepDays,
+    );
     setSimulatingCron(true);
     setNotice(null);
     try {
-      const res = await simulateBillingRequest(3);
-      const { generatedInvoicesCount, updatedOverdueCount } = res.data;
+      const res = await simulateBillingRequest(nextOffset);
+      const {
+        generatedInvoicesCount,
+        updatedOverdueCount,
+        referenceDate,
+        simulateDaysForward,
+      } = res.data;
+      setSimulatedDaysOffset(nextOffset);
+      setLastSimulatedDate(referenceDate);
       setNotice({
         type: 'success',
-        message: `Simulasi cron (+3 hari) selesai: ${generatedInvoicesCount} tagihan baru diterbitkan, ${updatedOverdueCount} tagihan diperbarui status/denda keterlambatannya.`,
+        message: `Simulasi cron (+${simulateDaysForward} hari, tanggal referensi ${formatDate(referenceDate)}) selesai: ${generatedInvoicesCount} tagihan baru diterbitkan, ${updatedOverdueCount} tagihan diperbarui status/denda keterlambatannya.`,
       });
       await loadDashboardData(false);
     } catch (err) {
@@ -250,19 +275,60 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleSimulateCron()}
-              disabled={simulatingCron || loading}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-60 sm:text-sm"
-            >
-              {simulatingCron ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
-              Jalankan Simulasi Cron (+3 Hari)
-            </button>
+            <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-indigo-200 bg-white shadow-xs">
+              <label htmlFor="simulate-step-days" className="sr-only">
+                Langkah hari simulasi cron
+              </label>
+              <select
+                id="simulate-step-days"
+                value={stepDays}
+                onChange={(e) =>
+                  setStepDays(Number(e.target.value) as SimulationStepDays)
+                }
+                disabled={simulatingCron || loading}
+                aria-label="Langkah hari simulasi cron"
+                className="cursor-pointer border-r border-indigo-200 bg-indigo-50/60 px-2.5 py-2 text-xs font-semibold text-indigo-700 focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:outline-none focus-visible:ring-inset disabled:opacity-60 sm:text-sm"
+              >
+                {SIMULATION_STEP_OPTIONS.map((days) => (
+                  <option key={days} value={days}>
+                    +{days} Hari
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => void handleSimulateCron()}
+                disabled={simulatingCron || loading}
+                title={
+                  lastSimulatedDate
+                    ? `Tanggal simulasi aktif: ${formatDate(lastSimulatedDate)} (+${simulatedDaysOffset} hari)`
+                    : `Jalankan simulasi cron maju ${nextSimulationOffset} hari`
+                }
+                className="inline-flex items-center gap-1.5 bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:outline-none focus-visible:ring-inset disabled:opacity-60 sm:text-sm"
+              >
+                {simulatingCron ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                <span>
+                  {simulatedDaysOffset > 0
+                    ? `Simulasi Cron (+${nextSimulationOffset} Hari)`
+                    : `Jalankan Simulasi Cron (+${stepDays} Hari)`}
+                </span>
+              </button>
+            </div>
+
+            {simulatedDaysOffset > 0 && lastSimulatedDate && (
+              <span
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700"
+                title={`Akumulasi simulasi aktif: +${simulatedDaysOffset} hari`}
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                +{simulatedDaysOffset}h &middot; {formatDate(lastSimulatedDate)}
+              </span>
+            )}
 
             <a
               href={SWAGGER_URL}
