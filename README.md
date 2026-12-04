@@ -85,3 +85,220 @@ erDiagram
         DateTime paidAt "nullable"
         String paymentIdempotencyKey UK "nullable"
     }
+```
+
+> **Catatan Kompatibilitas SQLite:** Tipe kolom status dan peran menggunakan `String` pada level schema Prisma dan divalidasi secara ketat menggunakan **Zod** di layer aplikasi agar tetap kompatibel penuh antara SQLite (development) dan PostgreSQL (production).
+
+---
+
+## Ringkasan Endpoint API
+
+Seluruh response API menggunakan format standar:
+- **Sukses:** `{ "success": true, "message": "...", "data": ... }`
+- **Error:** `{ "success": false, "message": "...", "errors": ... }`
+
+| Method | Endpoint | Akses / Autentikasi | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | Public | Memeriksa status kesehatan server API |
+| `GET` | `/api-docs` | Public | Membuka dokumentasi interaktif Swagger UI |
+| `POST` | `/api/auth/login` | Public | Login menggunakan email & password untuk mendapatkan JWT |
+| `GET` | `/api/auth/me` | JWT (`OWNER`, `TENANT`) | Mengambil profil pengguna yang sedang terautentikasi |
+| `GET` | `/api/users/tenants` | JWT (`OWNER`) | Mengambil daftar seluruh akun penyewa (`TENANT`) |
+| `POST` | `/api/users/tenants` | JWT (`OWNER`) | Menambahkan akun penyewa (`TENANT`) baru |
+| `GET` | `/api/rooms` | JWT (`OWNER`, `TENANT`) | Mengambil daftar seluruh kamar kost beserta statusnya |
+| `POST` | `/api/rooms` | JWT (`OWNER`) | Menambahkan unit kamar baru |
+| `PATCH` | `/api/rooms/:id/status` | JWT (`OWNER`) | Memperbarui status kamar kosong (`AVAILABLE` ↔ `MAINTENANCE`) |
+| `GET` | `/api/leases` | JWT (`OWNER`, `TENANT`) | Daftar sewa aktif (`OWNER`: semua sewa, `TENANT`: milik sendiri) |
+| `POST` | `/api/leases` | JWT (`OWNER`) | Membuat sewa baru, mengubah kamar ke `OCCUPIED`, dan menerbitkan invoice bulan pertama secara atomik |
+| `PATCH` | `/api/leases/:id/terminate` | JWT (`OWNER`) | Mengakhiri sewa aktif dan mengembalikan status kamar ke `AVAILABLE` secara atomik |
+| `GET` | `/api/invoices` | JWT (`OWNER`, `TENANT`) | Daftar tagihan (`OWNER`: semua + ringkasan revenue & outstanding, `TENANT`: milik sendiri) |
+| `POST` | `/api/invoices/simulate-billing` | JWT (`OWNER`) | Menjalankan billing otomatis secara manual dengan opsi `simulateDaysForward` |
+| `POST` | `/api/webhooks/payment` | Header `x-webhook-signature` | Webhook pembayaran idempoten untuk melunasi tagihan |
+
+---
+
+## Akun Demo
+
+Setelah menjalankan script seeding (`npm run seed` di folder `backend/`), akun berikut siap digunakan untuk login:
+
+| Peran | Email | Password | Keterangan |
+| :--- | :--- | :--- | :--- |
+| **Owner (Pemilik Kost)** | `owner@kostflow.id` | `demo123` | Akses penuh dashboard pemilik: kelola kamar & maintenance, tambah penyewa, kontrak sewa, simulasi billing, simulasi webhook bayar, dan ringkasan keuangan |
+| **Tenant (Penyewa)** | `budi@kostflow.id` | `demo123` | Akses portal penyewa (*read-only*): melihat kamar, kontrak aktif, riwayat tagihan, jatuh tempo, denda, dan status pembayaran pribadi |
+
+> Script seed juga menyiapkan akun penyewa tambahan (`siti@kostflow.id` dan `andi@kostflow.id`) dengan password yang sama (`demo123`), 6 unit kamar, 4 kontrak sewa aktif, dan 5 tagihan dengan variasi status `PAID`, `UNPAID`, dan `OVERDUE`.
+
+---
+
+## Panduan Menjalankan Secara Lokal
+
+### Prasyarat
+- **Node.js** v20+ dan **npm**
+
+### 1. Menjalankan Backend (`backend/`)
+
+```bash
+cd backend
+
+# 1. Install dependencies
+npm install
+
+# 2. Salin template environment variables
+cp .env.example .env
+
+# 3. Jalankan migrasi database SQLite & generate Prisma Client
+npx prisma migrate dev
+
+# 4. Isi data awal (akun demo, kamar, sewa, dan tagihan)
+npm run seed
+
+# 5. Jalankan development server (default port 4000)
+npm run dev
+```
+
+Setelah berjalan:
+- **Base API:** `http://localhost:4000/api`
+- **Health Check:** `http://localhost:4000/api/health`
+- **Swagger UI:** `http://localhost:4000/api-docs`
+
+#### Perintah Tambahan Backend
+```bash
+# Menjalankan integration tests (Vitest + Supertest)
+npm test
+
+# Reset database lokal ke kondisi awal demo (hentikan server backend terlebih dahulu)
+npx prisma migrate reset --force --skip-seed && npm run seed
+
+# Kompilasi TypeScript ke folder dist/
+npm run build
+```
+
+### 2. Menjalankan Frontend (`frontend/`)
+
+Buka terminal baru pada root proyek:
+
+```bash
+cd frontend
+
+# 1. Install dependencies
+npm install
+
+# 2. Salin template environment variables
+cp .env.example .env
+
+# 3. Jalankan Vite development server (default port 5173)
+npm run dev
+```
+
+Buka browser dan akses `http://localhost:5173`.
+
+#### Perintah Tambahan Frontend
+```bash
+# Type-check dan build production bundle
+npm run build
+
+# Preview hasil build production secara lokal
+npm run preview
+```
+
+---
+
+## Panduan Migrasi ke PostgreSQL Production
+
+KostFlow menggunakan SQLite secara default untuk kemudahan pengembangan lokal, namun dirancang agar dapat berpindah ke **PostgreSQL** (seperti **Supabase**, **Neon**, atau **Render PostgreSQL**) dengan perubahan minimal.
+
+### 1. Ubah Provider di `backend/prisma/schema.prisma`
+
+Buka [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma) dan ubah blok `datasource db`:
+
+```prisma
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+```
+
+### 2. Siapkan Environment Variables Production
+
+Konfigurasikan environment variables berikut pada platform hosting backend Anda (Render, Railway, Fly.io, atau VPS) — **jangan pernah commit file `.env` production ke repositori**:
+
+```env
+PORT=4000
+DATABASE_URL="postgresql://<USER>:<PASSWORD>@<HOST>:5432/<DATABASE>?sslmode=require"
+JWT_SECRET="<ganti-dengan-random-secret-minimal-32-karakter>"
+WEBHOOK_SECRET="<ganti-dengan-webhook-secret-production>"
+```
+
+Contoh format `DATABASE_URL` untuk penyedia PostgreSQL managed:
+- **Supabase:** Gunakan *Connection Pooling* URL atau *Direct Connection* URL dari *Project Settings → Database* (tambahkan `?sslmode=require` bila diperlukan; jika memakai PgBouncer transaction pooler, tambahkan `directUrl = env("DIRECT_URL")` pada `datasource db`).
+- **Neon:** Salin connection string dari *Neon Console* (sudah menyertakan `?sslmode=require`).
+- **Render:** Gunakan *Internal Database URL* (jika backend & DB berada di Render yang sama) atau *External Database URL*.
+
+Untuk **Frontend**, arahkan environment variable pada platform hosting static site (Vercel, Netlify, Cloudflare Pages, atau Render Static Site):
+
+```env
+VITE_API_URL="https://api-domain-anda.com/api"
+```
+
+> **Keamanan Production:** Pada lingkungan production nyata, webhook pembayaran dipicu langsung dari server payment gateway (Midtrans/Xendit/Stripe) ke backend dengan `WEBHOOK_SECRET` yang hanya disimpan di sisi server—hindari mengekspos secret production di client bundle (`VITE_WEBHOOK_SECRET` hanya ditujukan untuk tombol simulasi demo lokal).
+
+### 3. Buat Migrasi PostgreSQL & Deploy
+
+Karena file migrasi lokal dibuat menggunakan dialek SQLite, buat ulang baseline migrasi untuk PostgreSQL sebelum deploy pertama kali:
+
+```bash
+cd backend
+
+# Hapus folder migrasi SQLite lama jika ingin membuat migrasi bersih untuk PostgreSQL
+rm -rf prisma/migrations
+
+# Generate migrasi awal PostgreSQL (pastikan DATABASE_URL mengarah ke instance PostgreSQL)
+npx prisma migrate dev --name init_postgresql
+```
+
+Pada pipeline build/deploy production:
+
+```bash
+cd backend
+npm ci
+npx prisma generate
+npx prisma migrate deploy
+npm run build
+node dist/src/server.js
+```
+
+Jika ingin mengisi data demo awal pada staging/demo environment:
+
+```bash
+npm run seed
+```
+
+---
+
+## Struktur Proyek
+
+```text
+kostflow/
+├── backend/
+│   ├── prisma/
+│   │   ├── schema.prisma      # Definisi model database (User, Room, Lease, Invoice)
+│   │   └── seed.ts            # Seeder idempoten akun demo & data transaksi
+│   ├── src/
+│   │   ├── config/            # Prisma Client & spesifikasi OpenAPI/Swagger
+│   │   ├── controllers/       # Handler bisnis Auth, Room, Lease
+│   │   ├── jobs/              # Cron job penagihan otomatis harian (node-cron)
+│   │   ├── middlewares/       # Autentikasi JWT, RBAC, dan global error handler
+│   │   ├── routes/            # Definisi route Express API & webhook
+│   │   ├── services/          # Engine penagihan otomatis & perhitungan denda
+│   │   ├── app.ts             # Inisialisasi aplikasi Express (testable)
+│   │   └── server.ts          # Entry point HTTP server & inisialisasi cron
+│   ├── tests/
+│   │   └── api.test.ts        # Integration test suite (Vitest + Supertest)
+│   ├── .env.example
+│   └── package.json
+├── frontend/
+│   ├── src/                   # Aplikasi React + Vite + Tailwind CSS
+│   ├── .env.example
+│   └── package.json
+└── README.md
+```
