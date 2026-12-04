@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      String   @default("TENANT")
+  createdAt DateTime @default(now())
+  leases    Lease[]
+}
+
+model Room {
+  id           Int     @id @default(autoincrement())
+  roomNumber   String  @unique
+  type         String
+  monthlyPrice Int
+  status       String  @default("AVAILABLE")
+  leases       Lease[]
+}
+
+model Lease {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  roomId     Int
+  startDate  DateTime
+  dueDateDay Int
+  isActive   Boolean   @default(true)
+  user       User      @relation(fields: [userId], references: [id])
+  room       Room      @relation(fields: [roomId], references: [id])
+  invoices   Invoice[]
+}
+
+model Invoice {
+  id                    Int       @id @default(autoincrement())
+  leaseId               Int
+  periodMonth           String
+  amount                Int
+  lateFee               Int       @default(0)
+  status                String    @default("UNPAID")
+  dueDate               DateTime
+  paidAt                DateTime?
+  paymentIdempotencyKey String?   @unique
+  lease                 Lease     @relation(fields: [leaseId], references: [id])
+
+  @@unique([leaseId, periodMonth])
+}
