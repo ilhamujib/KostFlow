@@ -2,6 +2,8 @@ import cors from 'cors';
 import express, { Request, Response } from 'express';
 import { errorHandler } from './middlewares/errorHandler';
 import authRoutes from './routes/auth.routes';
+import leaseRoutes from './routes/lease.routes';
+import roomRoutes from './routes/room.routes';
 import userRoutes from './routes/user.routes';
 
 export const app = express();
@@ -22,6 +24,8 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/rooms', roomRoutes);
+app.use('/api/leases', leaseRoutes);
 
 app.use(errorHandler);
 
