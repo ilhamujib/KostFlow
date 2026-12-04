@@ -114,6 +114,15 @@ export const swaggerDocument: JsonObject = {
           password: { type: 'string', example: 'demo123' },
         },
       },
+      CreateTenantRequest: {
+        type: 'object',
+        required: ['name', 'email', 'password'],
+        properties: {
+          name: { type: 'string', example: 'Dewi Lestari' },
+          email: { type: 'string', format: 'email', example: 'dewi@kostflow.id' },
+          password: { type: 'string', minLength: 6, example: 'demo123' },
+        },
+      },
       CreateRoomRequest: {
         type: 'object',
         required: ['roomNumber', 'type', 'monthlyPrice'],
@@ -312,6 +321,66 @@ export const swaggerDocument: JsonObject = {
           },
           '401': { description: 'Unauthorized' },
           '403': { description: 'Forbidden (hanya OWNER)' },
+        },
+      },
+      post: {
+        tags: ['Users'],
+        summary: 'Tambah penyewa (Tenant) baru (OWNER only)',
+        description:
+          'Membuat akun penyewa baru. Role dipaksa menjadi TENANT di sisi server dan password di-hash menggunakan bcryptjs.',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/CreateTenantRequest' },
+              example: {
+                name: 'Dewi Lestari',
+                email: 'dewi@kostflow.id',
+                password: 'demo123',
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Tenant berhasil ditambahkan',
+            content: {
+              'application/json': {
+                example: {
+                  success: true,
+                  message: 'Tenant berhasil ditambahkan',
+                  data: {
+                    tenant: {
+                      id: 5,
+                      name: 'Dewi Lestari',
+                      email: 'dewi@kostflow.id',
+                      role: 'TENANT',
+                      createdAt: '2026-01-01T00:00:00.000Z',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Validasi gagal',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (hanya OWNER)' },
+          '409': {
+            description: 'Email sudah terdaftar',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ErrorResponse' },
+              },
+            },
+          },
         },
       },
     },

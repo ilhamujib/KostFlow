@@ -49,10 +49,35 @@ export async function getTenantsRequest() {
   return response.data;
 }
 
+export async function createTenantRequest(payload: {
+  name: string;
+  email: string;
+  password: string;
+}) {
+  const response = await api.post<ApiResponse<{ tenant: User }>>(
+    '/users/tenants',
+    payload,
+  );
+  return response.data;
+}
+
 export async function getRoomsRequest() {
   const response = await api.get<
     ApiResponse<{ rooms: Room[]; summary: RoomSummary }>
   >('/rooms');
+  return response.data;
+}
+
+export async function createRoomRequest(payload: {
+  roomNumber: string;
+  type: string;
+  monthlyPrice: number;
+}) {
+  const response = await api.post<
+    ApiResponse<{
+      room: Pick<Room, 'id' | 'roomNumber' | 'type' | 'monthlyPrice' | 'status'>;
+    }>
+  >('/rooms', payload);
   return response.data;
 }
 

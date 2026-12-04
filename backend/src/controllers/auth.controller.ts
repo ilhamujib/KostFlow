@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
@@ -8,6 +9,12 @@ import { AppError } from '../middlewares/errorHandler';
 const loginSchema = z.object({
   email: z.string().email('Format email tidak valid'),
   password: z.string().min(1, 'Password wajib diisi'),
+});
+
+const createTenantSchema = z.object({
+  name: z.string().trim().min(1, 'Nama wajib diisi'),
+  email: z.string().trim().email('Format email tidak valid'),
+  password: z.string().min(6, 'Password minimal 6 karakter'),
 });
 
 const safeUserSelect = {
@@ -102,4 +109,45 @@ export async function getTenants(_req: Request, res: Response): Promise<void> {
     message: 'Daftar tenant berhasil diambil',
     data: { tenants },
   });
+}
+
+/**
+ * Creates a new TENANT user (OWNER only). Returns 409 Conflict if email already exists.
+ */
+export async function createTenant(req: Request, res: Response): Promise<void> {
+  const { name, email, password } = createTenantSchema.parse(req.body);
+  const normalizedEmail = email.toLowerCase().trim();
+
+  const existingUser = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+  });
+
+  if (existingUser) {
+    throw new AppError('Email sudah terdaftar', 409);
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  try {
+    const tenant = await prisma.user.create({
+      data: {
+        name,
+        email: normalizedEmail,
+        password: hashedPassword,
+        role: 'TENANT',
+      },
+      select: safeUserSelect,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Tenant berhasil ditambahkan',
+      data: { tenant },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      throw new AppError('Email sudah terdaftar', 409);
+    }
+    throw err;
+  }
 }

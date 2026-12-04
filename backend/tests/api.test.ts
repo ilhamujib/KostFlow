@@ -138,6 +138,63 @@ describe('KostFlow API Integration Tests', () => {
       expect(res.status).toBe(403);
       expect(res.body.success).toBe(false);
     });
+
+    it('allows Owner to create a new tenant via POST /api/users/tenants (201) with forced TENANT role and without password field', async () => {
+      const res = await request(app)
+        .post('/api/users/tenants')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Dewi Lestari',
+          email: 'DEWI@kostflow.id',
+          password: 'password123',
+          role: 'OWNER',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.tenant).toMatchObject({
+        name: 'Dewi Lestari',
+        email: 'dewi@kostflow.id',
+        role: 'TENANT',
+      });
+      expect(res.body.data.tenant).not.toHaveProperty('password');
+
+      // Verify password was properly hashed by logging in as the newly created tenant
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'dewi@kostflow.id', password: 'password123' });
+      expect(loginRes.status).toBe(200);
+      expect(loginRes.body.data.user.role).toBe('TENANT');
+    });
+
+    it('rejects duplicate email on POST /api/users/tenants with 409 Conflict', async () => {
+      const res = await request(app)
+        .post('/api/users/tenants')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Dewi Duplikat',
+          email: 'dewi@kostflow.id',
+          password: 'password123',
+        });
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBeTruthy();
+    });
+
+    it('rejects Tenant accessing POST /api/users/tenants with 403 Forbidden', async () => {
+      const res = await request(app)
+        .post('/api/users/tenants')
+        .set('Authorization', `Bearer ${tenantToken}`)
+        .send({
+          name: 'Blocked Tenant',
+          email: 'blocked@kostflow.id',
+          password: 'password123',
+        });
+
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+    });
   });
 
   describe('2. Atomic Transaction & Anti-Double Booking', () => {

@@ -12,12 +12,16 @@ import {
   Loader2,
   LogOut,
   Play,
+  Plus,
   Receipt,
   RefreshCw,
+  UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
 import { AssignLeaseModal } from '../components/AssignLeaseModal';
+import { CreateRoomModal } from '../components/CreateRoomModal';
+import { CreateTenantModal } from '../components/CreateTenantModal';
 import {
   InvoiceStatusBadge,
   RoomStatusBadge,
@@ -97,6 +101,8 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   );
   const [selectedRoomForLease, setSelectedRoomForLease] =
     useState<Room | null>(null);
+  const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
+  const [isCreateTenantOpen, setIsCreateTenantOpen] = useState(false);
   const [notice, setNotice] = useState<FeedbackNotice | null>(null);
 
   const loadDashboardData = useCallback(async (isInitial = false) => {
@@ -439,7 +445,28 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
               </button>
             </div>
 
-            {activeTab === 'invoices' && (
+            {activeTab === 'rooms' ? (
+              <div className="flex flex-wrap items-center gap-2 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateTenantOpen(true)}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-slate-500" />
+                  Tambah Tenant
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateRoomOpen(true)}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Kamar
+                </button>
+              </div>
+            ) : (
               <div className="flex flex-wrap items-center gap-1.5 pb-3">
                 {(
                   [
@@ -673,6 +700,24 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
         room={selectedRoomForLease}
         tenants={tenants}
         onClose={() => setSelectedRoomForLease(null)}
+        onSuccess={async (message) => {
+          setNotice({ type: 'success', message });
+          await loadDashboardData(false);
+        }}
+      />
+
+      <CreateRoomModal
+        open={isCreateRoomOpen}
+        onClose={() => setIsCreateRoomOpen(false)}
+        onSuccess={async (message) => {
+          setNotice({ type: 'success', message });
+          await loadDashboardData(false);
+        }}
+      />
+
+      <CreateTenantModal
+        open={isCreateTenantOpen}
+        onClose={() => setIsCreateTenantOpen(false)}
         onSuccess={async (message) => {
           setNotice({ type: 'success', message });
           await loadDashboardData(false);
