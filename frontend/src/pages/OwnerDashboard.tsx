@@ -17,6 +17,7 @@ import {
   RefreshCw,
   UserPlus,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AssignLeaseModal } from '../components/AssignLeaseModal';
@@ -34,6 +35,7 @@ import {
   simulateBillingRequest,
   simulateWebhookPaymentRequest,
   terminateLeaseRequest,
+  updateRoomStatusRequest,
 } from '../services/api';
 import type {
   Invoice,
@@ -108,6 +110,9 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
   const [terminatingLeaseId, setTerminatingLeaseId] = useState<number | null>(
     null,
   );
+  const [updatingRoomIds, setUpdatingRoomIds] = useState<
+    Record<number, boolean>
+  >({});
   const [selectedRoomForLease, setSelectedRoomForLease] =
     useState<Room | null>(null);
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
@@ -239,6 +244,40 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
       });
     } finally {
       setTerminatingLeaseId(null);
+    }
+  };
+
+  const handleUpdateRoomStatus = async (
+    room: Room,
+    nextStatus: 'AVAILABLE' | 'MAINTENANCE',
+  ) => {
+    if (updatingRoomIds[room.id]) {
+      return;
+    }
+    setUpdatingRoomIds((prev) => ({ ...prev, [room.id]: true }));
+    setNotice(null);
+    try {
+      const res = await updateRoomStatusRequest(room.id, nextStatus);
+      setNotice({
+        type: 'success',
+        message:
+          res.message ||
+          (nextStatus === 'MAINTENANCE'
+            ? `Kamar ${room.roomNumber} ditandai dalam perbaikan.`
+            : `Kamar ${room.roomNumber} kembali tersedia.`),
+      });
+      await loadDashboardData(false);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        message: extractErrorMessage(err, 'Gagal memperbarui status kamar.'),
+      });
+    } finally {
+      setUpdatingRoomIds((prev) => {
+        const next = { ...prev };
+        delete next[room.id];
+        return next;
+      });
     }
   };
 
@@ -588,68 +627,112 @@ export function OwnerDashboard({ user, onLogout }: OwnerDashboardProps) {
                       </td>
                     </tr>
                   ) : (
-                    rooms.map((room) => (
-                      <tr key={room.id} className="hover:bg-slate-50/70">
-                        <td className="px-5 py-4 font-semibold text-slate-900">
-                          Kamar {room.roomNumber}
-                        </td>
-                        <td className="px-5 py-4 text-slate-600">{room.type}</td>
-                        <td className="px-5 py-4 font-medium text-slate-900">
-                          {formatRupiah(room.monthlyPrice)}
-                        </td>
-                        <td className="px-5 py-4">
-                          <RoomStatusBadge status={room.status} />
-                        </td>
-                        <td className="px-5 py-4">
-                          {room.activeTenant && room.activeLease ? (
-                            <div>
-                              <p className="font-medium text-slate-900">
-                                {room.activeTenant.name}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                Jatuh tempo tgl {room.activeLease.dueDateDay} /
-                                bulan
-                              </p>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">
-                              Kosong
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          {room.status === 'AVAILABLE' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRoomForLease(room)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                            >
-                              Sewakan Kamar
-                            </button>
-                          ) : room.status === 'OCCUPIED' && room.activeLease ? (
-                            <button
-                              type="button"
-                              disabled={
-                                terminatingLeaseId === room.activeLease.id
-                              }
-                              onClick={() => void handleTerminateLease(room)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                            >
-                              {terminatingLeaseId === room.activeLease.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <DoorClosed className="h-3.5 w-3.5" />
-                              )}
-                              Akhiri Sewa
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-400">
-                              Dalam perbaikan
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))
+                    rooms.map((room) => {
+                      const isUpdatingStatus = Boolean(
+                        updatingRoomIds[room.id],
+                      );
+
+                      return (
+                        <tr key={room.id} className="hover:bg-slate-50/70">
+                          <td className="px-5 py-4 font-semibold text-slate-900">
+                            Kamar {room.roomNumber}
+                          </td>
+                          <td className="px-5 py-4 text-slate-600">
+                            {room.type}
+                          </td>
+                          <td className="px-5 py-4 font-medium text-slate-900">
+                            {formatRupiah(room.monthlyPrice)}
+                          </td>
+                          <td className="px-5 py-4">
+                            <RoomStatusBadge status={room.status} />
+                          </td>
+                          <td className="px-5 py-4">
+                            {room.activeTenant && room.activeLease ? (
+                              <div>
+                                <p className="font-medium text-slate-900">
+                                  {room.activeTenant.name}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                  Jatuh tempo tgl {room.activeLease.dueDateDay}{' '}
+                                  / bulan
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">
+                                Kosong
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            {room.status === 'AVAILABLE' ? (
+                              <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingStatus}
+                                  onClick={() =>
+                                    void handleUpdateRoomStatus(
+                                      room,
+                                      'MAINTENANCE',
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-50"
+                                >
+                                  {isUpdatingStatus ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Wrench className="h-3.5 w-3.5" />
+                                  )}
+                                  Set Perbaikan
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingStatus}
+                                  onClick={() => setSelectedRoomForLease(room)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  Sewakan Kamar
+                                </button>
+                              </div>
+                            ) : room.status === 'MAINTENANCE' ? (
+                              <button
+                                type="button"
+                                disabled={isUpdatingStatus}
+                                onClick={() =>
+                                  void handleUpdateRoomStatus(room, 'AVAILABLE')
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                {isUpdatingStatus ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                Selesai Perbaikan
+                              </button>
+                            ) : room.status === 'OCCUPIED' &&
+                              room.activeLease ? (
+                              <button
+                                type="button"
+                                disabled={
+                                  terminatingLeaseId === room.activeLease.id
+                                }
+                                onClick={() => void handleTerminateLease(room)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                {terminatingLeaseId === room.activeLease.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <DoorClosed className="h-3.5 w-3.5" />
+                                )}
+                                Akhiri Sewa
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

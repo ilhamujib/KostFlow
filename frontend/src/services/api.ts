@@ -81,6 +81,18 @@ export async function createRoomRequest(payload: {
   return response.data;
 }
 
+export async function updateRoomStatusRequest(
+  roomId: number,
+  status: 'AVAILABLE' | 'MAINTENANCE',
+) {
+  const response = await api.patch<
+    ApiResponse<{
+      room: Pick<Room, 'id' | 'roomNumber' | 'type' | 'monthlyPrice' | 'status'>;
+    }>
+  >(`/rooms/${roomId}/status`, { status });
+  return response.data;
+}
+
 export async function getLeasesRequest() {
   const response = await api.get<ApiResponse<{ leases: Lease[] }>>('/leases');
   return response.data;
